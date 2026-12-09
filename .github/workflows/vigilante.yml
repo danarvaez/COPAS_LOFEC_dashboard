@@ -1,1 +1,57 @@
+name: Vigilante de alertas
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # cada 15 minutos (GitHub puede retrasarlo algunos minutos)
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Enviar solo un mensaje de prueba"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # para guardar vigilante/estado.json
+
+concurrency:
+  group: vigilante
+  cancel-in-progress: false
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Revisar alertas críticas
+        env:
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SOFAR_TOKEN: ${{ secrets.SOFAR_TOKEN }}
+          LOFEC_USER: ${{ secrets.LOFEC_USER }}
+          LOFEC_PCOD: ${{ secrets.LOFEC_PCOD }}
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python vigilante/vigilante.py --prueba
+          else
+            python vigilante/vigilante.py
+          fi
+
+      - name: Guardar estado
+        if: ${{ inputs.prueba != true }}
+        run: |
+          if [ -n "$(git status --porcelain vigilante/estado.json)" ]; then
+            git config user.name "vigilante-lofec"
+            git config user.email "vigilante-lofec@users.noreply.github.com"
+            git add vigilante/estado.json
+            git commit -m "Vigilante: actualiza estado de alertas [skip ci]"
+            git push
+          fi
 
