@@ -421,7 +421,7 @@ function setEstado(ok,txt){$('dot').className='dot'+(ok?'':' off');$('estado').t
 
 async function cargarEstacion(){
   $('equipo').textContent='Cargando equipos…';
-  try{let rows=await get('/GetEquipos',{e_code:est});if(!rows.length)rows=FIJOS[est]||[];equipos=rows.map(r=>r.slice(0,4)).filter(e=>!EXCLUIR.has(e[0]));live=true}
+  try{let rows;if(FIJOS[est]){rows=FIJOS[est];metaC[rows[0][0]]=await get('/GetSensoresPorEquipo',{eq_code:rows[0][0]})}else{rows=await get('/GetEquipos',{e_code:est});if(!rows.length)rows=[]}equipos=rows.map(r=>r.slice(0,4)).filter(e=>!EXCLUIR.has(e[0]));live=true}
   catch(e){live=false;equipos=((SNAP&&SNAP.stations[est])||FIJOS[est]||[]).map(r=>r.slice()).filter(e=>!EXCLUIR.has(e[0]))}
   for(const e of equipos)eqInfo[e[0]]={nom:eqNombre(e),est};
   if(!equipos.some(e=>e[0]===eqSel))eqSel=null;
@@ -711,7 +711,7 @@ async function escanear(){
   const tok=++alTok;$('alCnt').textContent='Revisando…';
   const now=live||!SNAP?Date.now():utc(SNAP.saved).getTime();const out=[],sens=[];
   for(const st of cfg.stations){
-    let eqs=[];if(live){try{eqs=await get('/GetEquipos',{e_code:st})}catch(e){}if(!eqs.length)eqs=FIJOS[st]||[]}else eqs=(SNAP&&SNAP.stations[st])||FIJOS[st]||[];eqs=eqs.filter(e=>!EXCLUIR.has(e[0]));
+    let eqs=[];if(live){if(FIJOS[st])eqs=FIJOS[st];else try{eqs=await get('/GetEquipos',{e_code:st})}catch(e){}}else eqs=(SNAP&&SNAP.stations[st])||FIJOS[st]||[];eqs=eqs.filter(e=>!EXCLUIR.has(e[0]));
     await pool(eqs.map(e=>async()=>{const eq=e[0];eqInfo[eq]={nom:eqNombre(e),est:st};let meta=[];try{meta=await getMeta(eq)}catch(_){}
       const f=ultimaFecha(meta);
       if(!f){out.push({id:eq+'|*|nada',eq,s:null,est:st,sev:1,msg:'Equipo sin datos registrados'});return}
