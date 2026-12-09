@@ -1,0 +1,45 @@
+{
+  "sitio": "",
+  "lofec": {
+    "api": "https://api.lofec.oceanografia.udec.cl",
+    "usuario": "lofec",
+    "codigo": "1234",
+    "estaciones": {
+      "ST18": ["ST18_Ocean1", "ST18_Meteo2"],
+      "BYDCHT": null
+    },
+    "excluir": ["BYDCHTmet", "EST18gpsdata"]
+  },
+  "gps": {
+    "equipo": "ST18_GPS",
+    "nombre": "GPS boya ST18",
+    "referencia": { "lat": -36.5048, "lon": -73.1223 },
+    "radio_m": 300
+  },
+  "sofar": {
+    "api": "https://api.sofarocean.com/api",
+    "dias_max_inactiva": 30
+  },
+  "umbrales": {
+    "rafaga_ms": 17,
+    "caida_presion_3h_hpa": 5,
+    "ola_critica_m": 4.5,
+    "deriva_spotter_m": 500,
+    "bateria_spotter_v": 3.4,
+    "dias_equipo_inactivo": 2
+  },
+  "rangos": {
+    "Temp": [-2, 30], "SBE37_Temperatura": [-2, 30], "RBR_Temperature": [-2, 30],
+    "Salinity": [0.5, 40], "SBE37_Salinidad": [0.5, 40], "RBR_Salinity": [0.5, 40],
+    "Oxig": [0.1, 20], "OxigenSat": [1, 250],
+    "Cond": [1000, 70000], "CondE": [1000, 70000], "SBE37_Conductividad": [0.1, 7],
+    "RBR_Conductivity": [1, 70], "RBR_Specific_Conductivity": [1000, 70000],
+    "Ph": [6.5, 9.5], "Chl": [-0.1, 100], "Tr": [-0.5, 1000],
+    "Press": [-1, 50], "SBE37_Presion": [-1, 50], "RBR_Presure": [-1, 50], "RBR_Deep": [-1, 50],
+    "SoundV": [1400, 1600], "RBR_Speed_sound": [1400, 1600],
+    "Bateria_Voltaje": [23, 30], "Bateria_SOC": [40, 100], "DLG_BattV_Min": [11, 15],
+    "AirTemp_Avg": [-10, 45], "AirHumidity_Avg": [1, 100], "AtmPress_Avg": [90, 108],
+    "PtoRocio_Avg": [-20, 35], "WindSpeed_ms_Mean": [0, 60], "WindSpeed_ms_Max": [0, 60],
+    "PM2p5_Avg": [0, 1000], "PM10_Avg": [0, 1000], "Noise_Avg": [20, 130]
+  }
+}

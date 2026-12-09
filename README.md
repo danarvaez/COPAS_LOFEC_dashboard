@@ -12,7 +12,7 @@ Creado por Diego Narváez (dnarvaez@oceanografia.udec.cl).
 - **Rosas de viento mensuales** en m/s.
 - **Posición de la boya ST18**: recorrido respecto al punto de fondeo, con alerta si sale del radio permitido.
 - **Boyas Sofar Spotter**, en su propia pestaña: altura de ola, períodos, dirección, temperatura superficial, viento y presión.
-- **Estado de sensores y alertas**, que se revisan cada 10 minutos:
+- **Estado de sensores y alertas** en la página, que se revisan cada 10 minutos mientras está abierta, y **vigilante por WhatsApp o Telegram** con GitHub Actions (ver más abajo):
   - fallas de sensores: sin transmisión, lecturas inválidas, fuera de rango, saltos, valores repetidos;
   - coherencia de los datos;
   - condiciones meteorológicas: viento, ráfagas, caída de presión, MP2,5 y MP10, helada o calor;
@@ -44,3 +44,54 @@ La página consulta las dos APIs directamente desde el navegador. Si la API LOFE
 Todo está en un solo archivo, `index.html`: HTML, estilos, código, logos y la muestra de respaldo. No necesita compilación ni dependencias. Para modificarlo, basta con editar ese archivo.
 
 Las preferencias de cada persona quedan guardadas en su propio navegador: pestaña activa, límites de alerta, referencia GPS y comparaciones.
+
+## Vigilante de alertas críticas (WhatsApp / Telegram)
+
+GitHub Actions revisa las APIs **cada 15 minutos**, aunque nadie tenga la página abierta. Si aparece una alerta crítica nueva o se resuelve una, envía un mensaje. Si nada cambia, no envía nada.
+
+Qué revisa:
+
+- **Estaciones LOFEC:**
+  - un equipo sin datos hace más de 2 días;
+  - un equipo o sensor sin transmisión;
+  - todas las lecturas de las últimas 3 h inválidas;
+  - el último valor fuera de rango.
+- **Meteorología:** ráfaga de 17 m/s o más en la última hora, o una caída de presión de 5 hPa o más en 3 h.
+- **GPS de la boya ST18:** las 2 últimas posiciones fuera del radio de 300 m, o sin transmisión por más de 1 h.
+- **Boyas Sofar activas:**
+  - sin transmisión por más de 2 h;
+  - batería bajo 3,4 V;
+  - Hs de 4,5 m o más;
+  - posible deriva, a más de 500 m de su posición mediana de 3 días.
+- **Las APIs:** si fallan en 2 revisiones seguidas.
+
+La primera vez envía un resumen con las alertas críticas que estén activas en ese momento.
+
+### Configuración
+
+1. **Elige un canal:**
+   - **WhatsApp (CallMeBot, gratis y solo para uso personal):** sigue los pasos de <https://www.callmebot.com/blog/free-api-whatsapp-messages/>. Agregas el número del bot a tus contactos, le envías «I allow callmebot to send me messages» y te responde con tu *apikey*.
+   - **Telegram (gratis):** en Telegram, habla con **@BotFather**, crea un bot con `/newbot` y copia el token. Después envía cualquier mensaje a tu bot y abre `https://api.telegram.org/bot<TOKEN>/getUpdates` para ver tu `chat.id`.
+2. **Agrega los datos como secretos** en el repositorio: **Settings → Secrets and variables → Actions → New repository secret**.
+
+   | Secreto | Valor |
+   |---|---|
+   | `CALLMEBOT_PHONE` | Tu número con código de país, por ejemplo `+56912345678` |
+   | `CALLMEBOT_APIKEY` | La clave que te envió CallMeBot |
+   | `TELEGRAM_BOT_TOKEN` | El token de @BotFather (si usas Telegram) |
+   | `TELEGRAM_CHAT_ID` | Tu chat id (si usas Telegram) |
+   | `SOFAR_TOKEN` | El token de la API de Sofar (sin él, no revisa las boyas Sofar) |
+
+3. **Prueba que funcione:** en **Actions → Vigilante de alertas → Run workflow**, marca «Enviar solo un mensaje de prueba» y ejecútalo. Te debería llegar un mensaje.
+4. **Listo.** Desde ahí corre solo cada 15 minutos. El estado de las alertas se guarda en `vigilante/estado.json`, y solo se hace un commit cuando cambian las alertas.
+
+### Ajustes
+
+- **Umbrales, rangos, radio y referencia del GPS, estaciones y equipos excluidos:** `vigilante/config.json`.
+- **Enlace al sitio en los mensajes:** escribe la dirección de tu página en `"sitio"` dentro de `config.json`.
+- **Probar en tu computador sin enviar nada:** `python vigilante/vigilante.py --seco`.
+
+### Notas
+
+- GitHub puede retrasar las ejecuciones programadas algunos minutos en horas de alta demanda.
+- En repositorios públicos, GitHub desactiva los flujos programados después de 60 días sin actividad en el repositorio. Si eso pasa, se reactivan desde la pestaña Actions.
