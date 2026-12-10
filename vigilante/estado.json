@@ -1,0 +1,17 @@
+{
+ "actualizado": "2026-12-10T05:37:24+00:00",
+ "activas": {
+  "ST18_Ocean1|Ph|inv": {
+   "msg": "ST18 · Ocean1 · pH: todas las lecturas de las últimas 3 h son inválidas",
+   "desde": "2026-12-10T05:37:24+00:00"
+  },
+  "RBRDCHT|equipo|inactivo": {
+   "msg": "BYDCHT · RBR Concerto3: equipo sin datos desde 08-06-2026",
+   "desde": "2026-12-10T05:37:24+00:00"
+  }
+ },
+ "fallos": {
+  "LOFEC": 0,
+  "GPS": 0
+ }
+}
