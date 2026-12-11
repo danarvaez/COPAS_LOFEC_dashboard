@@ -198,6 +198,10 @@ body.vsofar .solo-est{display:none!important}body:not(.vsofar) .solo-sf{display:
 .zpan input:disabled{opacity:.45}
 .zpan .zact{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}.zpan .zact button{min-height:34px;padding:0 10px;font-size:14px}
 .zpan .zact button[type=submit]{background:var(--sea);color:#fff;border-color:var(--sea)}
+.zpan fieldset{grid-column:1/-1;border:0;border-top:1px solid var(--line);margin:2px 0 0;padding:8px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.zpan legend{font-size:13px;font-weight:600;color:var(--ink);padding:0;float:left;grid-column:1/-1}
+.zpan fieldset select{grid-column:1/-1;min-height:34px;font-size:14px;padding:0 8px}
+.zbar button.filt{border-color:var(--acc);box-shadow:inset 0 -3px 0 var(--acc)}
 .zpan p{grid-column:1/-1;font-size:12px;line-height:1.4;color:var(--mut);margin:0}
 .sect{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
 .sect h3{font-size:20px;margin-bottom:2px}
@@ -517,15 +521,15 @@ async function detalle(){
   if(!sel){$('subt').textContent='';$('stats').innerHTML='';$('tbody').innerHTML='';drawLines($('chart'),$('tip'),[]);drawBox($('boxChart'),$('boxTip'),[]);return}
   $('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()} · cargando…`;
   let d=[];try{d=await serie(eqSel,sel)}catch(e){}
-  if(tok!==detTok)return;
+  if(tok!==detTok)return;d=filtrar(eqSel,sel,d);
   const real=d.length>1?(d[d.length-1].t-d[0].t)/36e5:0;
-  $('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()}${d.trunc&&rango.h&&real<rango.h-1?' (se muestran '+Math.round(real/24)+' días: límite de '+MAXFILAS.toLocaleString('es-CL')+' lecturas)':''}`;
+  $('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()}${d.trunc&&rango.h&&real<rango.h-1?' (se muestran '+Math.round(real/24)+' días: límite de '+MAXFILAS.toLocaleString('es-CL')+' lecturas)':''}${d.f?' · filtro: se quitan valores '+filtroTxt(d.f)+' ('+d.nf.toLocaleString('es-CL')+' lecturas)':''}`;
   const vs=d.filter(p=>p.v!=null).map(p=>p.v);
   if(BIN.has(sel)){const on=vs.filter(v=>v>=.5).length;$('stats').innerHTML=vs.length?`<span>Estado actual <b>${esc(fval(sel,vs[vs.length-1]))}</b></span><span>Encendido <b class="num">${Math.round(on/vs.length*100)} % del tiempo</b></span><span>Lecturas <b class="num">${vs.length}</b></span>`:''}
   else{const s=resumen(vs);$('stats').innerHTML=vs.length?[['Último',vs[vs.length-1]],['Mínimo',s.min],['Máximo',s.max],['Promedio',s.mean],['Desv. est.',s.sd]].map(([k,v])=>`<span>${k} <b class="num">${esc(fmt(v))}</b></span>`).join('')+`<span>Lecturas válidas <b class="num">${vs.length} de ${d.length}</b></span>`:'<span>Sin lecturas válidas en este rango.</span>'}
   $('thv').textContent='Valor'+(u?' ('+u+')':'');
-  $('tbody').innerHTML=[...d].reverse().slice(0,3000).map(p=>`<tr><td class="num">${esc(fCL.format(p.t))}</td><td class="num">${esc(p.t.toISOString().slice(0,16).replace('T',' '))}</td><td class="r num">${esc(fval(sel,p.v))}</td></tr>`).join('')||'<tr><td colspan="3">Sin datos</td></tr>';
-  drawLines($('chart'),$('tip'),[{d,color:COL[0],s:sel,unit:u,label:nombre(sel)}],{step:paso,zk:'eq|'+eqSel+'|'+sel+'|'+rk()});
+  $('tbody').innerHTML=[...d].reverse().slice(0,3000).map(p=>`<tr><td class="num">${esc(fCL.format(p.t))}</td><td class="num">${esc(p.t.toISOString().slice(0,16).replace('T',' '))}</td><td class="r num">${p.fx!=null?'<s title="Quitado por el filtro">'+esc(fval(sel,p.fx))+'</s>':esc(fval(sel,p.v))}</td></tr>`).join('')||'<tr><td colspan="3">Sin datos</td></tr>';
+  drawLines($('chart'),$('tip'),[{d,eq:eqSel,color:COL[0],s:sel,unit:u,label:nombre(sel)}],{step:paso,zk:'eq|'+eqSel+'|'+sel+'|'+rk()});
   if(BIN.has(sel)){$('boxSub').textContent='No aplica a un sensor de encendido/apagado.';drawBox($('boxChart'),$('boxTip'),[]);return}
   $('boxSub').textContent=live?'Calculando con el historial del sensor…':'Caja: cuartiles 25–75 %, línea: mediana, punto: promedio, bigotes: 1,5 × rango intercuartil.';
   drawBox($('boxChart'),$('boxTip'),[]);
@@ -541,6 +545,14 @@ function resumen(vs){if(!vs.length)return{};const n=vs.length,mean=vs.reduce((a,
 const hovers=new Map();
 /* zoom: rangos de fechas (ZX, compartido por los gráficos de un grupo) y de valores (ZY, por gráfico) */
 const ZX={},ZY={};let zUid=0;
+/* filtro por umbral: por sensor (equipo|sensor) → [quitar menores que, quitar mayores que]; solo afecta lo que se muestra */
+const FT=store.get('filtros',{}),ZSVG=new Set();
+const fKey=(eq,s)=>(eq||'')+'|'+s;
+function filtro(eq,s){const f=FT[fKey(eq,s)];return f&&!BIN.has(s)&&(f[0]!=null||f[1]!=null)?f:null}
+function filtrar(eq,s,d){const f=filtro(eq,s);if(!f||!d)return d;let n=0;const r=d.map(q=>{if(q.v!=null&&((f[0]!=null&&q.v<f[0])||(f[1]!=null&&q.v>f[1]))){n++;return{t:q.t,v:null,fx:q.v}}return q});r.trunc=d.trunc;r.nf=n;r.f=f;return r}
+function filtroTxt(f){return[f[0]!=null?'menores que '+fmt(f[0]):'',f[1]!=null?'mayores que '+fmt(f[1]):''].filter(Boolean).join(' y ')}
+function setFiltro(eq,s,lo,hi){const k=fKey(eq,s);if(lo==null&&hi==null)delete FT[k];else FT[k]=[lo,hi];store.set('filtros',FT);
+  for(const v of ZSVG){if(!v.isConnected){ZSVG.delete(v);continue}if(v._draw)v._draw()}if(eq===eqSel&&s===sel)detalle()}
 const rk=()=>rango.h?'h'+rango.h:rango.from+'_'+rango.to;
 const fLoc=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function aLoc(t){const p={};for(const x of fLoc.formatToParts(new Date(t)))p[x.type]=x.value;return`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`}
@@ -559,21 +571,27 @@ function zBar(svg){const fig=svg.parentNode;if(!fig||!fig.classList.contains('fi
   const bar=document.createElement('div');bar.className='zbar';
   bar.innerHTML='<button type="button" data-z="in" title="Acercar fechas (Ctrl + rueda)" aria-label="Acercar">+</button><button type="button" data-z="out" title="Alejar fechas" aria-label="Alejar">−</button><button type="button" data-z="l" title="Ver antes" aria-label="Mover hacia fechas anteriores">‹</button><button type="button" data-z="r" title="Ver después" aria-label="Mover hacia fechas posteriores">›</button><button type="button" data-z="reset" title="Restablecer vista completa (doble clic)" aria-label="Restablecer zoom">⟲</button><button type="button" data-z="ejes" aria-expanded="false" title="Elegir fechas y valores mín./máx.">Rangos</button>';
   const f=document.createElement('form');f.className='zpan';f.hidden=true;
-  f.innerHTML='<label>Desde<input type="datetime-local" name="a"></label><label>Hasta<input type="datetime-local" name="b"></label><label>Valor mín.<input name="lo" inputmode="decimal" autocomplete="off"></label><label>Valor máx.<input name="hi" inputmode="decimal" autocomplete="off"></label><div class="zact"><button type="submit">Aplicar</button><button type="button" data-z="yauto">Valores automáticos</button><button type="button" data-z="reset">Restablecer todo</button></div><p>Arrastra sobre el gráfico para acercar: en horizontal elige fechas, en vertical elige valores y en diagonal ambos. Mayús + arrastrar desplaza. Ctrl + rueda (o pellizco) acerca y aleja; con Mayús, el eje de valores. Doble clic restablece. Horas de Chile.</p>';
+  f.innerHTML='<label>Desde<input type="datetime-local" name="a"></label><label>Hasta<input type="datetime-local" name="b"></label><label>Valor mín.<input name="lo" inputmode="decimal" autocomplete="off"></label><label>Valor máx.<input name="hi" inputmode="decimal" autocomplete="off"></label><div class="zact"><button type="submit">Aplicar</button><button type="button" data-z="yauto">Valores automáticos</button><button type="button" data-z="reset">Restablecer zoom</button></div><fieldset><legend>Quitar datos por umbral</legend><select name="fs" aria-label="Serie a filtrar"></select><label>Quitar menores que<input name="flo" inputmode="decimal" autocomplete="off" placeholder="sin límite"></label><label>Quitar mayores que<input name="fhi" inputmode="decimal" autocomplete="off" placeholder="sin límite"></label><div class="zact"><button type="button" data-z="fapl">Aplicar filtro</button><button type="button" data-z="fdel">Quitar filtro</button></div></fieldset><p>Los datos filtrados se ocultan en todos los gráficos de ese sensor, y también en sus estadísticas, la tabla y el CSV; no se borra nada en la base de datos. Arrastra sobre el gráfico para acercar: en horizontal elige fechas, en vertical elige valores y en diagonal ambos. Mayús + arrastrar desplaza. Ctrl + rueda (o pellizco) acerca y aleja; con Mayús, el eje de valores. Doble clic restablece el zoom. Horas de Chile.</p>';
   fig.append(bar,f);svg._zb={bar,f};
   const act=z=>{const g=hovers.get(svg);if(!g)return;
     if(z==='in')zZoom(g,.5);else if(z==='out')zZoom(g,2);else if(z==='l')zPan(g,-.4);else if(z==='r')zPan(g,.4);else if(z==='reset')zReset(g);else if(z==='yauto'){delete ZY[g.yk];zRedraw(g)}
+    else if(z==='fapl'||z==='fdel'){const E=f.elements,x=g.ser[+E.fs.value||0];if(!x)return;let lo=z==='fdel'?NaN:zNum(E.flo.value),hi=z==='fdel'?NaN:zNum(E.fhi.value);lo=isFinite(lo)?lo:null;hi=isFinite(hi)?hi:null;if(lo!=null&&hi!=null&&lo>hi)[lo,hi]=[hi,lo];setFiltro(x.eq,x.s,lo,hi);zFill(svg,true)}
     else if(z==='ejes'){f.hidden=!f.hidden;bar.classList.toggle('open',!f.hidden);bar.querySelector('[data-z=ejes]').setAttribute('aria-expanded',!f.hidden);zFill(svg,true)}};
   bar.addEventListener('click',e=>{const b=e.target.closest('button');if(b)act(b.dataset.z)});
   f.addEventListener('click',e=>{const b=e.target.closest('button[type=button]');if(b)act(b.dataset.z)});
   f.addEventListener('keydown',e=>{if(e.key==='Escape')act('ejes')});
+  f.elements.fs.addEventListener('change',()=>zFill(svg,true,true));
   f.addEventListener('submit',e=>{e.preventDefault();const g=hovers.get(svg);if(!g)return;const E=f.elements;
     const a=deLoc(E.a.value),b=deLoc(E.b.value);if(isFinite(a)&&isFinite(b)&&a!==b)zSetX(g,Math.min(a,b),Math.max(a,b));
     const lo=zNum(E.lo.value),hi=zNum(E.hi.value);if(isFinite(lo)&&isFinite(hi)&&lo!==hi)zSetY(g,Math.min(lo,hi),Math.max(lo,hi));zRedraw(g);zFill(svg,true)})}
-function zFill(svg,force){const z=svg._zb;if(!z)return;const g=hovers.get(svg),fig=svg.parentNode;
+function zFill(svg,force,soloF){const z=svg._zb;if(!z)return;const g=hovers.get(svg),fig=svg.parentNode;
   z.bar.hidden=!g;if(!g){z.f.hidden=true;fig.classList.remove('zoomed');return}
   const on=!!(ZX[g.xk]||(!g.bin&&ZY[g.yk]));fig.classList.toggle('zoomed',on);
-  if(z.f.hidden)return;const E=z.f.elements;const set=(el,v)=>{if(force||document.activeElement!==el)el.value=v};
+  const fl=g.ser.filter(x=>filtro(x.eq,x.s)),eb=z.bar.querySelector('[data-z=ejes]');eb.classList.toggle('filt',fl.length>0);eb.textContent=fl.length?'Rangos · filtro':'Rangos';
+  eb.title=fl.length?'Filtro activo: '+fl.map(x=>(g.ser.length>1?x.label+': ':'')+'se quitan valores '+filtroTxt(filtro(x.eq,x.s))).join('; '):'Elegir fechas, valores mín./máx. y filtro por umbral';
+  if(z.f.hidden)return;{const E=z.f.elements,sv=E.fs.value;const opts=g.ser.map((x,i)=>`<option value="${i}">${esc(x.label+(x.unit&&!BIN.has(x.s)?' ('+x.unit+')':''))}</option>`).join('');if(E.fs.innerHTML!==opts){E.fs.innerHTML=opts;if(sv&&+sv<g.ser.length)E.fs.value=sv}
+    E.fs.hidden=g.ser.length<2;const x=g.ser[+E.fs.value||0],fx=x&&FT[fKey(x.eq,x.s)],bn=!x||BIN.has(x.s);E.flo.disabled=E.fhi.disabled=bn;
+    const setF=(el,v)=>{if(force||document.activeElement!==el)el.value=v};setF(E.flo,fx&&fx[0]!=null?zTxt(fx[0]):'');setF(E.fhi,fx&&fx[1]!=null?zTxt(fx[1]):'');if(soloF)return}const E=z.f.elements;const set=(el,v)=>{if(force||document.activeElement!==el)el.value=v};
   E.a.min=E.b.min=aLoc(g.a0);E.a.max=E.b.max=aLoc(g.b0);set(E.a,aLoc(g.a));set(E.b,aLoc(g.b));
   E.lo.disabled=E.hi.disabled=g.bin;set(E.lo,g.bin?'':zTxt(g.lo));set(E.hi,g.bin?'':zTxt(g.hi));
   E.lo.parentNode.firstChild.textContent=g.norm?'Valor mín. (%)':'Valor mín.';E.hi.parentNode.firstChild.textContent=g.norm?'Valor máx. (%)':'Valor máx.'}
@@ -581,7 +599,7 @@ function ejeX(a,b,X,H,narrow){const nx=narrow?2:6,span=(b-a)/36e5;let o='';for(l
 function drawLines(svg,tip,list,opt={}){
   const draw=()=>{
   const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
-  const ser=list.map(x=>({...x,p:x.d.filter(q=>q.v!=null)})).filter(x=>x.p.length);
+  const ser=list.map(x=>{const d=filtrar(x.eq,x.s,x.d);return{...x,d,p:d.filter(q=>q.v!=null)}}).filter(x=>x.p.length);
   if(!ser.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--mut)" font-size="15">${esc(opt.empty||'Sin lecturas válidas en el rango elegido')}</text>`;hovers.delete(svg);zFill(svg);return}
   const bin=ser.length===1&&BIN.has(ser[0].s),norm=!!opt.norm,narrow=W<520;
   const L=bin?(narrow?78:92):(narrow?46:62),R=14,T=12,B=30;
@@ -598,9 +616,11 @@ function drawLines(svg,tip,list,opt={}){
   o+=ejeX(a,b,X,H,narrow);
   const cid='zc'+(svg._zid||(svg._zid=++zUid));o+=`<defs><clipPath id="${cid}"><rect x="${L}" y="${T-2}" width="${Math.max(0,W-L-R)}" height="${Math.max(0,H-T-B+4)}"/></clipPath></defs><g clip-path="url(#${cid})">`;
   for(const x of ser){const st=stepC[x.eq]||opt.step||10,gap=Math.max(st*2.5,21)*6e4;let path='',prev=null;const ps=x.ps;if(!ps.length)continue;
-    for(const q of ps){const px=X(q.t).toFixed(1),py=Y(V(x,q.v)).toFixed(1),g=prev&&q.t-prev.t<=gap;path+=g?(bin?`H${px}V${py}`:`L${px},${py}`):`M${px},${py}`;prev=q}
+    let area='',sx=null,lx=null;const cierra=()=>{if(sx!=null&&!bin)area+=`L${lx},${H-B}L${sx},${H-B}Z`};
+    for(const q of ps){const px=X(q.t).toFixed(1),py=Y(V(x,q.v)).toFixed(1),g=prev&&q.t-prev.t<=gap;path+=g?(bin?`H${px}V${py}`:`L${px},${py}`):`M${px},${py}`;
+      if(!g){cierra();sx=px;area+=`M${px},${H-B}L${px},${py}`}else area+=`L${px},${py}`;lx=px;prev=q}cierra();
     const sparse=!bin&&(opt.dots||x.p.length<x.d.length*.5);
-    if(ser.length===1&&!sparse&&!bin&&!opt.dots)o+=`<path d="${path}L${X(ps[ps.length-1].t)},${H-B}L${X(ps[0].t)},${H-B}Z" fill="${x.color}" opacity=".08"/>`;
+    if(ser.length===1&&!sparse&&!bin&&!opt.dots)o+=`<path d="${area}" fill="${x.color}" opacity=".08"/>`;
     if(!opt.dots)o+=`<path d="${path}" fill="none" stroke="${x.color}" stroke-width="2" stroke-linejoin="round"/>`;
     if(sparse)o+=ps.map(q=>`<circle cx="${X(q.t)}" cy="${Y(V(x,q.v))}" r="3" fill="${x.color}"/>`).join('')}
   o+='</g><rect class="zsel" fill="var(--wave)" fill-opacity=".14" stroke="var(--wave)" stroke-dasharray="4 3" display="none"/>';
@@ -608,7 +628,7 @@ function drawLines(svg,tip,list,opt={}){
   svg.innerHTML=o;
   hovers.set(svg,{ser,X,Y,V,L,R,W,H,T,B,a,b,a0,b0,lo,hi,bin,norm,xk,yk,tip,svg,opt});zFill(svg);
   };
-  zBar(svg);draw();svg._draw=draw;if(!svg._ro){svg._ro=new ResizeObserver(()=>svg._draw&&svg._draw());svg._ro.observe(svg)}
+  zBar(svg);ZSVG.add(svg);draw();svg._draw=draw;if(!svg._ro){svg._ro=new ResizeObserver(()=>svg._draw&&svg._draw());svg._ro.observe(svg)}
   if(!svg._zm){svg._zm=1;
     const pos=ev=>{const r=svg.getBoundingClientRect();return[ev.clientX-r.left,ev.clientY-r.top]};
     const tAt=(g,x)=>g.a+(x-g.L)/((g.W-g.L-g.R)||1)*(g.b-g.a),vAt=(g,y)=>g.lo+(1-(y-g.T)/((g.H-g.T-g.B)||1))*(g.hi-g.lo);
@@ -1114,7 +1134,7 @@ $('chips').addEventListener('click',e=>{const b=e.target.closest('button[data-i]
 $('cmpMode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cmpMode=b.dataset.m;store.set('cmpMode',cmpMode);compararTodo()});
 $('scX').addEventListener('change',dispersion);$('scY').addEventListener('change',dispersion);
 $('refrescar').addEventListener('click',()=>{sfCargado=false;for(const k in sfC)delete sfC[k];for(const k in dataC)delete dataC[k];for(const k in stepC)delete stepC[k];for(const k in metaC)delete metaC[k];setEstado(live,'Cargando…');cargarEstacion()});
-$('copiar').addEventListener('click',async()=>{let d=[];try{d=await serie(eqSel,sel)}catch(_){}const csv='hora_utc,hora_chile,'+sel+'\n'+d.map(p=>`${p.t.toISOString().slice(0,16).replace('T',' ')},${fCL.format(p.t).replace(/,/g,'')},${p.v??''}`).join('\n');
+$('copiar').addEventListener('click',async()=>{let d=[];try{d=filtrar(eqSel,sel,await serie(eqSel,sel))}catch(_){}const csv='hora_utc,hora_chile,'+sel+'\n'+d.map(p=>`${p.t.toISOString().slice(0,16).replace('T',' ')},${fCL.format(p.t).replace(/,/g,'')},${p.v??''}`).join('\n');
   try{await navigator.clipboard.writeText(csv);$('copiar').textContent='Copiado'}catch(_){$('copiar').textContent='No se pudo copiar'}setTimeout(()=>$('copiar').textContent='Copiar CSV',1800)});
 $('cUser').value=cfg.user;$('cCod').value=cfg.p_cod;$('cSt').value=cfg.stations.join(', ');$('cSof').value=sofTok();
 $('cfg').addEventListener('submit',e=>{e.preventDefault();const st=$('cSt').value.split(',').map(s=>s.trim()).filter(Boolean);cfg={user:$('cUser').value.trim(),p_cod:$('cCod').value.trim(),stations:st.length?st:['ST18','BYDCHT'],sofar:$('cSof').value.trim()};sfCargado=false;for(const k in sfC)delete sfC[k];sfLatest={};store.set('cfg2',cfg);if(!cfg.stations.includes(est))est=cfg.stations[0];eqSel=null;for(const k in metaC)delete metaC[k];cargarEstacion()});
