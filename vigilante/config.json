@@ -5,7 +5,7 @@
     "usuario": "lofec",
     "codigo": "1234",
     "estaciones": {
-      "ST18": ["ST18_Ocean1", "ST18_Meteo2"],
+      "ST18": ["ST18_Ocean1", "ST18_Ocean2", "ST18_Meteo"],
       "BYDCHT": null
     },
     "excluir": ["BYDCHTmet", "EST18gpsdata"]
@@ -26,7 +26,8 @@
     "ola_critica_m": 4.5,
     "deriva_spotter_m": 500,
     "bateria_spotter_v": 3.4,
-    "dias_equipo_inactivo": 2
+    "dias_equipo_inactivo": 2,
+    "dias_sensor_sin_datos": 30
   },
   "rangos": {
     "Temp": [-2, 30], "SBE37_Temperatura": [-2, 30], "RBR_Temperature": [-2, 30],

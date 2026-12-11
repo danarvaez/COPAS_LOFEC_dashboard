@@ -43,12 +43,15 @@ NOMBRES = {
     "AtmPress_Avg": "Presión atmosférica", "PtoRocio_Avg": "Punto de rocío", "WindSpeed_ms_Mean": "Velocidad del viento",
     "WindSpeed_ms_Max": "Ráfaga máxima", "WindAngle_ms_Mean": "Dirección del viento", "PM2p5_Avg": "MP2,5", "PM10_Avg": "MP10",
     "Illum_Avg": "Iluminancia", "Noise_Avg": "Ruido", "RBR_Temperature": "Temperatura", "RBR_Salinity": "Salinidad",
-    "DLG_BattV_Min": "Batería datalogger",
+    "DLG_BattV_Min": "Batería datalogger", "NitrateConcentration1": "Nitrato", "NitrogeninNitrate1": "Nitrógeno de nitrato",
 }
-EQUIPOS = {"ST18_Ocean1": "Ocean1", "ST18_Meteo2": "Meteorología WSS09", "BYDCHT_SBE37": "Microcat SBE37",
+EQUIPOS = {"ST18_Ocean1": "Ocean1", "ST18_Ocean2": "Nitrato SUNA", "ST18_Meteo": "Meteorología WSS09", "BYDCHT_SBE37": "Microcat SBE37",
            "BYDCHT_MPPT": "Energía MPPT", "BYDCHT_CYTO_ON_OFF": "Cytobot", "RBRDCHT": "RBR Concerto3"}
-NO_VARIABLE = ("Fecha_Hora", "Dayweek", "_Date", "_Time", "Ocean1_", "Station_code", "_kn_", "_Min", "_Max")
+NO_VARIABLE = ("Fecha_Hora", "Dayweek", "_Date", "_Time", "Ocean1_", "Ocean2_", "Station_code", "_kn_", "_Min", "_Max")
 NO_VARIABLE_EXC = {"WindSpeed_ms_Max", "DLG_BattV_Min"}
+# canales internos/diagnóstico del SUNA (ST18_Ocean2): no se vigilan
+NO_VARIABLE_EXACTO = {"DarkSpectrumAvg", "LightSpectrumAvg", "NitrateConcentration", "NitrogeninNitrate", "SunaID",
+                      "TempLamp", "TimeDecimal", "TimeSuna", "ValorInterno"}
 
 
 def nombre(s):
@@ -143,7 +146,10 @@ def revisar_equipo(est, eq, alertas):
     if AHORA - ultima > timedelta(days=U["dias_equipo_inactivo"]):
         alertas[f"{eq}|equipo|inactivo"] = f"{est} · {nom_eq}: equipo sin datos desde {fecha(ultima)}"
         return
-    sensores = [r[0] for r in meta if len(r) > 4 and r[3] and (r[0] in NO_VARIABLE_EXC or not any(k in r[0] for k in NO_VARIABLE))]
+    sin_datos = timedelta(days=U.get("dias_sensor_sin_datos", 30))  # sensores retirados o sin datos recientes: se ignoran
+    sensores = [r[0] for r in meta if len(r) > 4 and r[3] and r[0] not in NO_VARIABLE_EXACTO
+                and (r[0] in NO_VARIABLE_EXC or not any(k in r[0] for k in NO_VARIABLE))
+                and (not r[4] or ultima - ts(r[4]) < sin_datos)]
     if not sensores: return
     prueba = lofec("/GetUltimosDatosSensor", eq_code=eq, s_code=sensores[0], limit=4)
     t = [ts(r[5]) for r in prueba]
