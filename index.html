@@ -184,6 +184,21 @@ body.vsofar .solo-est{display:none!important}body:not(.vsofar) .solo-sf{display:
 .fig{position:relative;min-height:340px}.fig.sm{min-height:200px}.fig.xs{min-height:150px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .tip{position:absolute;pointer-events:none;background:var(--sea);color:#fff;padding:6px 10px;border-radius:8px;font-size:13px;white-space:nowrap;display:none;z-index:2;line-height:1.45}
 .note{font-size:13px;color:var(--mut);margin:8px 0 0}
+.fig>svg{touch-action:pan-y pinch-zoom}.fig>svg .zsel{pointer-events:none}
+.zbar{position:absolute;top:0;right:0;z-index:3;display:flex;gap:3px;opacity:.4;transition:opacity .15s}
+.fig:hover>.zbar,.zbar:focus-within,.fig.zoomed>.zbar,.zbar.open{opacity:1}
+@media (hover:none){.zbar{opacity:1}}
+.zbar button{min-height:28px;min-width:28px;padding:0 7px;font-size:15px;line-height:1;border-radius:6px}
+.zbar button[data-z=ejes]{font-size:13px}.zbar button[aria-expanded=true]{background:var(--wave);color:#fff;border-color:var(--wave)}
+.fig.zoomed>.zbar button[data-z=reset]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.zpan{position:absolute;top:32px;right:0;z-index:4;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;box-shadow:0 6px 24px #0003;width:min(380px,100%)}
+.zpan[hidden]{display:none}
+.zpan label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px}
+.zpan input{font:14px Inter,sans-serif;padding:5px 6px;min-height:34px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.zpan input:disabled{opacity:.45}
+.zpan .zact{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}.zpan .zact button{min-height:34px;padding:0 10px;font-size:14px}
+.zpan .zact button[type=submit]{background:var(--sea);color:#fff;border-color:var(--sea)}
+.zpan p{grid-column:1/-1;font-size:12px;line-height:1.4;color:var(--mut);margin:0}
 .sect{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
 .sect h3{font-size:20px;margin-bottom:2px}
 .add{background:var(--sea);color:#fff;border-color:var(--sea)}
@@ -510,7 +525,7 @@ async function detalle(){
   else{const s=resumen(vs);$('stats').innerHTML=vs.length?[['Último',vs[vs.length-1]],['Mínimo',s.min],['Máximo',s.max],['Promedio',s.mean],['Desv. est.',s.sd]].map(([k,v])=>`<span>${k} <b class="num">${esc(fmt(v))}</b></span>`).join('')+`<span>Lecturas válidas <b class="num">${vs.length} de ${d.length}</b></span>`:'<span>Sin lecturas válidas en este rango.</span>'}
   $('thv').textContent='Valor'+(u?' ('+u+')':'');
   $('tbody').innerHTML=[...d].reverse().slice(0,3000).map(p=>`<tr><td class="num">${esc(fCL.format(p.t))}</td><td class="num">${esc(p.t.toISOString().slice(0,16).replace('T',' '))}</td><td class="r num">${esc(fval(sel,p.v))}</td></tr>`).join('')||'<tr><td colspan="3">Sin datos</td></tr>';
-  drawLines($('chart'),$('tip'),[{d,color:COL[0],s:sel,unit:u,label:nombre(sel)}],{step:paso});
+  drawLines($('chart'),$('tip'),[{d,color:COL[0],s:sel,unit:u,label:nombre(sel)}],{step:paso,zk:'eq|'+eqSel+'|'+sel+'|'+rk()});
   if(BIN.has(sel)){$('boxSub').textContent='No aplica a un sensor de encendido/apagado.';drawBox($('boxChart'),$('boxTip'),[]);return}
   $('boxSub').textContent=live?'Calculando con el historial del sensor…':'Caja: cuartiles 25–75 %, línea: mediana, punto: promedio, bigotes: 1,5 × rango intercuartil.';
   drawBox($('boxChart'),$('boxTip'),[]);
@@ -524,39 +539,106 @@ function resumen(vs){if(!vs.length)return{};const n=vs.length,mean=vs.reduce((a,
 
 /* ---------- gráficos ---------- */
 const hovers=new Map();
+/* zoom: rangos de fechas (ZX, compartido por los gráficos de un grupo) y de valores (ZY, por gráfico) */
+const ZX={},ZY={};let zUid=0;
+const rk=()=>rango.h?'h'+rango.h:rango.from+'_'+rango.to;
+const fLoc=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function aLoc(t){const p={};for(const x of fLoc.formatToParts(new Date(t)))p[x.type]=x.value;return`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`}
+function deLoc(s){const g=Date.parse(s+':00Z');if(!isFinite(g))return NaN;let t=g;for(let i=0;i<3;i++)t=g-(Date.parse(aLoc(t)+':00Z')-t);return t}
+const zNum=s=>{s=String(s).trim().replace(/\s/g,'');if(/,\d+$/.test(s)&&!/\./.test(s))s=s.replace(',','.');else s=s.replace(/,/g,'');return s===''?NaN:+s};
+const zTxt=v=>isFinite(v)?String(+(+v).toPrecision(5)).replace('.',','):'';
+function zGrupo(g){return g.opt.group||[g.svg]}
+function zRedraw(g){zGrupo(g).forEach(s=>s._draw&&s._draw())}
+function zSetX(g,a,b){const a0=g.a0,b0=g.b0,full=b0-a0;if(!(full>0))return;const min=Math.min(10*6e4,full);if(b-a<min){const c=(a+b)/2;a=c-min/2;b=c+min/2}
+  if(b-a>=full*.999){delete ZX[g.xk];return}if(a<a0){b+=a0-a;a=a0}if(b>b0){a-=b-b0;b=b0}ZX[g.xk]=[a,b]}
+function zSetY(g,lo,hi){if(g.bin)return;if(!(hi>lo))delete ZY[g.yk];else ZY[g.yk]=[lo,hi]}
+function zZoom(g,f,c){if(c==null)c=(g.a+g.b)/2;zSetX(g,c-(c-g.a)*f,c+(g.b-c)*f);zRedraw(g)}
+function zPan(g,fr){const d=(g.b-g.a)*fr;zSetX(g,g.a+d,g.b+d);zRedraw(g)}
+function zReset(g){delete ZX[g.xk];zGrupo(g).forEach(s=>{const h=hovers.get(s);if(h)delete ZY[h.yk]});delete ZY[g.yk];zRedraw(g)}
+function zBar(svg){const fig=svg.parentNode;if(!fig||!fig.classList.contains('fig')||svg._zb)return;
+  const bar=document.createElement('div');bar.className='zbar';
+  bar.innerHTML='<button type="button" data-z="in" title="Acercar fechas (Ctrl + rueda)" aria-label="Acercar">+</button><button type="button" data-z="out" title="Alejar fechas" aria-label="Alejar">−</button><button type="button" data-z="l" title="Ver antes" aria-label="Mover hacia fechas anteriores">‹</button><button type="button" data-z="r" title="Ver después" aria-label="Mover hacia fechas posteriores">›</button><button type="button" data-z="reset" title="Restablecer vista completa (doble clic)" aria-label="Restablecer zoom">⟲</button><button type="button" data-z="ejes" aria-expanded="false" title="Elegir fechas y valores mín./máx.">Rangos</button>';
+  const f=document.createElement('form');f.className='zpan';f.hidden=true;
+  f.innerHTML='<label>Desde<input type="datetime-local" name="a"></label><label>Hasta<input type="datetime-local" name="b"></label><label>Valor mín.<input name="lo" inputmode="decimal" autocomplete="off"></label><label>Valor máx.<input name="hi" inputmode="decimal" autocomplete="off"></label><div class="zact"><button type="submit">Aplicar</button><button type="button" data-z="yauto">Valores automáticos</button><button type="button" data-z="reset">Restablecer todo</button></div><p>Arrastra sobre el gráfico para acercar: en horizontal elige fechas, en vertical elige valores y en diagonal ambos. Mayús + arrastrar desplaza. Ctrl + rueda (o pellizco) acerca y aleja; con Mayús, el eje de valores. Doble clic restablece. Horas de Chile.</p>';
+  fig.append(bar,f);svg._zb={bar,f};
+  const act=z=>{const g=hovers.get(svg);if(!g)return;
+    if(z==='in')zZoom(g,.5);else if(z==='out')zZoom(g,2);else if(z==='l')zPan(g,-.4);else if(z==='r')zPan(g,.4);else if(z==='reset')zReset(g);else if(z==='yauto'){delete ZY[g.yk];zRedraw(g)}
+    else if(z==='ejes'){f.hidden=!f.hidden;bar.classList.toggle('open',!f.hidden);bar.querySelector('[data-z=ejes]').setAttribute('aria-expanded',!f.hidden);zFill(svg,true)}};
+  bar.addEventListener('click',e=>{const b=e.target.closest('button');if(b)act(b.dataset.z)});
+  f.addEventListener('click',e=>{const b=e.target.closest('button[type=button]');if(b)act(b.dataset.z)});
+  f.addEventListener('keydown',e=>{if(e.key==='Escape')act('ejes')});
+  f.addEventListener('submit',e=>{e.preventDefault();const g=hovers.get(svg);if(!g)return;const E=f.elements;
+    const a=deLoc(E.a.value),b=deLoc(E.b.value);if(isFinite(a)&&isFinite(b)&&a!==b)zSetX(g,Math.min(a,b),Math.max(a,b));
+    const lo=zNum(E.lo.value),hi=zNum(E.hi.value);if(isFinite(lo)&&isFinite(hi)&&lo!==hi)zSetY(g,Math.min(lo,hi),Math.max(lo,hi));zRedraw(g);zFill(svg,true)})}
+function zFill(svg,force){const z=svg._zb;if(!z)return;const g=hovers.get(svg),fig=svg.parentNode;
+  z.bar.hidden=!g;if(!g){z.f.hidden=true;fig.classList.remove('zoomed');return}
+  const on=!!(ZX[g.xk]||(!g.bin&&ZY[g.yk]));fig.classList.toggle('zoomed',on);
+  if(z.f.hidden)return;const E=z.f.elements;const set=(el,v)=>{if(force||document.activeElement!==el)el.value=v};
+  E.a.min=E.b.min=aLoc(g.a0);E.a.max=E.b.max=aLoc(g.b0);set(E.a,aLoc(g.a));set(E.b,aLoc(g.b));
+  E.lo.disabled=E.hi.disabled=g.bin;set(E.lo,g.bin?'':zTxt(g.lo));set(E.hi,g.bin?'':zTxt(g.hi));
+  E.lo.parentNode.firstChild.textContent=g.norm?'Valor mín. (%)':'Valor mín.';E.hi.parentNode.firstChild.textContent=g.norm?'Valor máx. (%)':'Valor máx.'}
 function ejeX(a,b,X,H,narrow){const nx=narrow?2:6,span=(b-a)/36e5;let o='';for(let i=0;i<=nx;i++){const t=a+(b-a)*i/nx,x=X(t);const lab=span<=26?fHora.format(t):fDia.format(t)+(span<=80?' '+fHora.format(t):'');o+=`<text x="${x}" y="${H-8}" text-anchor="${i===0?'start':i===nx?'end':'middle'}" font-size="12" fill="var(--mut)">${esc(lab)}</text>`}return o}
 function drawLines(svg,tip,list,opt={}){
   const draw=()=>{
   const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
   const ser=list.map(x=>({...x,p:x.d.filter(q=>q.v!=null)})).filter(x=>x.p.length);
-  if(!ser.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--mut)" font-size="15">${esc(opt.empty||'Sin lecturas válidas en el rango elegido')}</text>`;hovers.delete(svg);return}
+  if(!ser.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--mut)" font-size="15">${esc(opt.empty||'Sin lecturas válidas en el rango elegido')}</text>`;hovers.delete(svg);zFill(svg);return}
   const bin=ser.length===1&&BIN.has(ser[0].s),norm=!!opt.norm,narrow=W<520;
   const L=bin?(narrow?78:92):(narrow?46:62),R=14,T=12,B=30;
-  for(const x of ser){x.lo=Math.min(...x.p.map(q=>q.v));x.hi=Math.max(...x.p.map(q=>q.v))}
-  let lo=norm?0:Math.min(...ser.map(x=>x.lo)),hi=norm?100:Math.max(...ser.map(x=>x.hi));if(bin){lo=0;hi=1}if(hi===lo){hi+=1;lo-=1}if(opt.yr){lo=opt.yr[0];hi=opt.yr[1]}else{const pad=(hi-lo)*.08;lo-=pad;hi+=pad}
-  const a=opt.dom?opt.dom[0]:Math.min(...ser.map(x=>x.d[0].t)),b=opt.dom?opt.dom[1]:Math.max(...ser.map(x=>x.d[x.d.length-1].t));
+  const a0=+(opt.dom?opt.dom[0]:Math.min(...ser.map(x=>x.d[0].t))),b0=+(opt.dom?opt.dom[1]:Math.max(...ser.map(x=>x.d[x.d.length-1].t)));
+  const sig=ser.map(x=>(x.eq||'')+'|'+x.s).join(','),xk='x|'+(opt.zk||rk()+'|'+sig),yk='y|'+(opt.zk||rk())+'|'+sig+(norm?'|n':'');
+  const zx=ZX[xk],zy=bin?null:ZY[yk];const a=zx?zx[0]:a0,b=zx?zx[1]:b0;
+  const sl=p=>{if(!zx)return p;let i=0,j=p.length-1;while(i<p.length&&p[i].t<a)i++;while(j>=0&&p[j].t>b)j--;return p.slice(Math.max(0,i-1),Math.min(p.length,j+2))};
+  for(const x of ser){x.ps=sl(x.p);let src=zx?x.ps.filter(q=>q.t>=a&&q.t<=b):x.p;if(!src.length)src=x.p;let mn=Infinity,mx=-Infinity;for(const q of src){if(q.v<mn)mn=q.v;if(q.v>mx)mx=q.v}x.lo=mn;x.hi=mx}
+  let lo=norm?0:Math.min(...ser.map(x=>x.lo)),hi=norm?100:Math.max(...ser.map(x=>x.hi));if(bin){lo=0;hi=1}if(hi===lo){hi+=1;lo-=1}if(zy){lo=zy[0];hi=zy[1]}else if(opt.yr){lo=opt.yr[0];hi=opt.yr[1]}else{const pad=(hi-lo)*.08;lo-=pad;hi+=pad}
   const X=t=>L+(t-a)/((b-a)||1)*(W-L-R);const V=(x,v)=>norm?(v-x.lo)/((x.hi-x.lo)||1)*100:v;const Y=v=>T+(1-(v-lo)/(hi-lo))*(H-T-B);
   let o='';
   if(bin){for(const v of[0,1]){const y=Y(v);o+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-8}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v?'Encendido':'Apagado'}</text>`}}
-  else{const n=opt.yr?4:(narrow?3:5);const dec=Math.max(0,Math.min(3,Math.ceil(-Math.log10(((hi-lo)/n)||1))+1));const ft=v=>v.toLocaleString('es-CL',{maximumFractionDigits:dec});for(let i=0;i<=n;i++){const v=lo+(hi-lo)*i/n,y=Y(v);o+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-8}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${esc(norm?Math.round(v)+' %':ft(v))}</text>`}}
+  else{const n=opt.yr&&!zy?4:(narrow?3:5);const dec=Math.max(0,Math.min(3,Math.ceil(-Math.log10(((hi-lo)/n)||1))+1));const ft=v=>v.toLocaleString('es-CL',{maximumFractionDigits:dec});for(let i=0;i<=n;i++){const v=lo+(hi-lo)*i/n,y=Y(v);o+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-8}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${esc(norm?Math.round(v)+' %':ft(v))}</text>`}}
   o+=ejeX(a,b,X,H,narrow);
-  for(const x of ser){const st=stepC[x.eq]||opt.step||10,gap=Math.max(st*2.5,21)*6e4;let path='',prev=null;
-    for(const q of x.p){const px=X(q.t).toFixed(1),py=Y(V(x,q.v)).toFixed(1),g=prev&&q.t-prev.t<=gap;path+=g?(bin?`H${px}V${py}`:`L${px},${py}`):`M${px},${py}`;prev=q}
+  const cid='zc'+(svg._zid||(svg._zid=++zUid));o+=`<defs><clipPath id="${cid}"><rect x="${L}" y="${T-2}" width="${Math.max(0,W-L-R)}" height="${Math.max(0,H-T-B+4)}"/></clipPath></defs><g clip-path="url(#${cid})">`;
+  for(const x of ser){const st=stepC[x.eq]||opt.step||10,gap=Math.max(st*2.5,21)*6e4;let path='',prev=null;const ps=x.ps;if(!ps.length)continue;
+    for(const q of ps){const px=X(q.t).toFixed(1),py=Y(V(x,q.v)).toFixed(1),g=prev&&q.t-prev.t<=gap;path+=g?(bin?`H${px}V${py}`:`L${px},${py}`):`M${px},${py}`;prev=q}
     const sparse=!bin&&(opt.dots||x.p.length<x.d.length*.5);
-    if(ser.length===1&&!sparse&&!bin&&!opt.dots)o+=`<path d="${path}L${X(x.p[x.p.length-1].t)},${H-B}L${X(x.p[0].t)},${H-B}Z" fill="${x.color}" opacity=".08"/>`;
+    if(ser.length===1&&!sparse&&!bin&&!opt.dots)o+=`<path d="${path}L${X(ps[ps.length-1].t)},${H-B}L${X(ps[0].t)},${H-B}Z" fill="${x.color}" opacity=".08"/>`;
     if(!opt.dots)o+=`<path d="${path}" fill="none" stroke="${x.color}" stroke-width="2" stroke-linejoin="round"/>`;
-    if(sparse)o+=x.p.map(q=>`<circle cx="${X(q.t)}" cy="${Y(V(x,q.v))}" r="3" fill="${x.color}"/>`).join('')}
+    if(sparse)o+=ps.map(q=>`<circle cx="${X(q.t)}" cy="${Y(V(x,q.v))}" r="3" fill="${x.color}"/>`).join('')}
+  o+='</g><rect class="zsel" fill="var(--wave)" fill-opacity=".14" stroke="var(--wave)" stroke-dasharray="4 3" display="none"/>';
   o+=`<line class="cx" y1="${T}" y2="${H-B}" stroke="var(--ink)" stroke-dasharray="3 3" opacity="0"/>`+ser.map((x,i)=>`<circle class="cp" data-i="${i}" r="5" fill="${x.color}" stroke="var(--card)" stroke-width="2" opacity="0"/>`).join('');
   svg.innerHTML=o;
-  hovers.set(svg,{ser,X,Y,V,L,R,W,a,b,tip,svg,opt});
+  hovers.set(svg,{ser,X,Y,V,L,R,W,H,T,B,a,b,a0,b0,lo,hi,bin,norm,xk,yk,tip,svg,opt});zFill(svg);
   };
-  draw();svg._draw=draw;if(!svg._ro){svg._ro=new ResizeObserver(()=>svg._draw&&svg._draw());svg._ro.observe(svg)}
+  zBar(svg);draw();svg._draw=draw;if(!svg._ro){svg._ro=new ResizeObserver(()=>svg._draw&&svg._draw());svg._ro.observe(svg)}
+  if(!svg._zm){svg._zm=1;
+    const pos=ev=>{const r=svg.getBoundingClientRect();return[ev.clientX-r.left,ev.clientY-r.top]};
+    const tAt=(g,x)=>g.a+(x-g.L)/((g.W-g.L-g.R)||1)*(g.b-g.a),vAt=(g,y)=>g.lo+(1-(y-g.T)/((g.H-g.T-g.B)||1))*(g.hi-g.lo);
+    const modo=(g,d)=>{const dx=Math.abs(d.x-d.x0),dy=Math.abs(d.y-d.y0);return g.bin||dy<Math.max(14,(g.H-g.T-g.B)*.08)?'x':dx<14?'y':'xy'};
+    svg.addEventListener('pointerdown',ev=>{const g=hovers.get(svg);if(!g||ev.button!==0)return;const[x,y]=pos(ev);if(x<g.L||x>g.W-g.R||y<g.T||y>g.H-g.B)return;
+      svg._dr={x0:x,y0:y,x,y,pan:ev.shiftKey,a:g.a,b:g.b,id:ev.pointerId,on:false};if(ev.pointerType==='mouse')ev.preventDefault()});
+    svg.addEventListener('pointermove',ev=>{const d=svg._dr,g=hovers.get(svg);if(!d||!g||ev.pointerId!==d.id)return;[d.x,d.y]=pos(ev);
+      if(!d.on){if(Math.hypot(d.x-d.x0,d.y-d.y0)<6)return;d.on=true;try{svg.setPointerCapture(d.id)}catch(_){}}
+      if(d.pan){const dt=-(d.x-d.x0)/((g.W-g.L-g.R)||1)*(d.b-d.a);zSetX(g,d.a+dt,d.b+dt);zRedraw(g);return}
+      const r=svg.querySelector('.zsel');if(!r)return;const m=modo(g,d),cl=(v,a,b)=>Math.min(Math.max(v,a),b);
+      const x1=m==='y'?g.L:cl(Math.min(d.x0,d.x),g.L,g.W-g.R),x2=m==='y'?g.W-g.R:cl(Math.max(d.x0,d.x),g.L,g.W-g.R);
+      const y1=m==='x'?g.T:cl(Math.min(d.y0,d.y),g.T,g.H-g.B),y2=m==='x'?g.H-g.B:cl(Math.max(d.y0,d.y),g.T,g.H-g.B);
+      r.setAttribute('x',x1);r.setAttribute('y',y1);r.setAttribute('width',x2-x1);r.setAttribute('height',y2-y1);r.removeAttribute('display')});
+    const fin=ev=>{const d=svg._dr;svg._dr=null;const g=hovers.get(svg);if(!d||!d.on||!g||d.pan)return;const r=svg.querySelector('.zsel');if(r)r.setAttribute('display','none');
+      if(ev.type==='pointercancel')return;const m=modo(g,d);
+      if(m!=='y'&&Math.abs(d.x-d.x0)>=6){const t1=tAt(g,Math.min(d.x0,d.x)),t2=tAt(g,Math.max(d.x0,d.x));zSetX(g,Math.max(t1,g.a),Math.min(t2,g.b))}
+      if(m!=='x'){const v1=vAt(g,Math.max(d.y0,d.y)),v2=vAt(g,Math.min(d.y0,d.y));zSetY(g,v1,v2)}
+      zRedraw(g)};
+    svg.addEventListener('pointerup',fin);svg.addEventListener('pointercancel',fin);
+    svg.addEventListener('dblclick',()=>{const g=hovers.get(svg);if(g)zReset(g)});
+    svg.addEventListener('wheel',ev=>{if(!(ev.ctrlKey||ev.metaKey||ev.altKey))return;const g=hovers.get(svg);if(!g)return;ev.preventDefault();
+      const dl=ev.deltaY||ev.deltaX;if(!dl)return;const f=Math.exp(dl*(ev.deltaMode?.05:Math.abs(dl)<40?.01:.002));const[x,y]=pos(ev);
+      if(ev.shiftKey&&!g.bin){const c=vAt(g,y);zSetY(g,c-(c-g.lo)*f,c+(g.hi-c)*f);zRedraw(g)}else zZoom(g,f,Math.min(Math.max(tAt(g,x),g.a),g.b))},{passive:false});
+  }
   if(!svg._hv){svg._hv=1;svg.addEventListener('pointermove',ev=>{const g=hovers.get(svg);if(!g)return;const r=svg.getBoundingClientRect();const t=g.a+(ev.clientX-r.left-g.L)/((g.W-g.L-g.R)||1)*(g.b-g.a);(g.opt.group||[svg]).forEach(s=>mostrar(s,t))});
     svg.addEventListener('pointerleave',()=>{const g=hovers.get(svg);(g&&g.opt.group||[svg]).forEach(ocultar)})}
 }
 function cerca(p,t){let lo=0,hi=p.length-1;if(hi<0)return null;while(hi-lo>1){const m=(lo+hi)>>1;if(p[m].t<t)lo=m;else hi=m}return Math.abs(p[lo].t-t)<Math.abs(p[hi].t-t)?p[lo]:p[hi]}
 function mostrar(svg,t){const g=hovers.get(svg);if(!g)return;const lines=[];let cx=null;
-  g.ser.forEach((x,i)=>{const q=cerca(x.p,t);const c=svg.querySelector(`.cp[data-i="${i}"]`);if(!q||Math.abs(q.t-t)>Math.max((g.b-g.a)/40,30*6e4)){c.setAttribute('opacity',0);return}
+  g.ser.forEach((x,i)=>{const q=cerca(x.p,t);const c=svg.querySelector(`.cp[data-i="${i}"]`);if(!q||q.t<g.a||q.t>g.b||Math.abs(q.t-t)>Math.max((g.b-g.a)/40,30*6e4)){c.setAttribute('opacity',0);return}
     if(cx==null)cx=g.X(q.t);c.setAttribute('cx',g.X(q.t));c.setAttribute('cy',g.Y(g.V(x,q.v)));c.setAttribute('opacity',1);
     lines.push((g.ser.length>1?'● ':'')+(g.ser.length>1?x.label+': ':'')+fval(x.s,q.v)+(BIN.has(x.s)?'':' '+x.unit))});
   const l=svg.querySelector('.cx');if(cx==null){ocultar(svg);return}
@@ -602,15 +684,15 @@ async function compararTodo(){
   if(tok!==cmpTok)return;
   const units=[...new Set(cmpData.map(x=>x.unit))];const mismo=units.length===1;
   const dom=[Math.min(...cmpData.filter(x=>x.d.length).map(x=>+x.d[0].t)),Math.max(...cmpData.filter(x=>x.d.length).map(x=>+x.d[x.d.length-1].t))];
-  const box=$('cmpLines');
+  const box=$('cmpLines'),zk='cmp|'+cmp.map(x=>x.eq+'.'+x.s).join(',')+'|'+rk();
   if(cmpMode==='sup'){
     box.innerHTML='<div class="fig"><svg role="img" aria-label="Series superpuestas"></svg><div class="tip"></div></div>';
-    drawLines(box.querySelector('svg'),box.querySelector('.tip'),cmpData,{norm:!mismo,dom:isFinite(dom[0])?dom:null});
+    drawLines(box.querySelector('svg'),box.querySelector('.tip'),cmpData,{norm:!mismo,dom:isFinite(dom[0])?dom:null,zk});
     $('cmpNote').textContent=(mismo?'Misma unidad ('+(units[0]||'sin unidad')+'): valores reales en un solo eje.':'Unidades distintas: cada serie se escala de 0 % (su mínimo) a 100 % (su máximo) en el rango, para comparar la forma. Usa «Apiladas» para ver valores reales.')+' Rango: '+rangoTxt()+'.';
   }else{
     box.innerHTML=cmpData.map((x,i)=>`<div class="mini"><i style="background:${x.color}"></i>${esc(cmpLabel(x))}${x.unit?' ('+esc(x.unit)+')':''}</div><div class="fig sm"><svg role="img" aria-label="${esc(x.label)}"></svg><div class="tip"></div></div>`).join('');
     const svgs=[...box.querySelectorAll('svg')];
-    svgs.forEach((s,i)=>drawLines(s,s.nextElementSibling,[cmpData[i]],{dom:isFinite(dom[0])?dom:null,group:svgs}));
+    svgs.forEach((s,i)=>drawLines(s,s.nextElementSibling,[cmpData[i]],{dom:isFinite(dom[0])?dom:null,group:svgs,zk}));
     $('cmpNote').textContent='Cada serie con su propia escala y el mismo eje de tiempo. Rango: '+rangoTxt()+'.';
   }
   const tab=cmpData.map(x=>{const vs=x.d.filter(p=>p.v!=null).map(p=>p.v),s=resumen(vs);const u=x.unit?' '+x.unit:'';
@@ -1003,7 +1085,7 @@ async function pintarSofar(){
   const eq='SOFAR:'+sfSel;
   $('sfCharts').innerHTML=grupos.map((g,i)=>`<div class="mh"><div class="mini">${g.map((v,j)=>`<i style="background:${COL[j]}"></i>${esc(SFV[v][0])}`).join(' ')} (${esc(SFV[g[0]][1])})</div><div class="ctl">${g.map(v=>{const en=cmp.some(c=>c.eq===eq&&c.s===v);return`<button type="button" data-v="${v}" ${!en&&cmp.length>=4?'disabled':''}>${en?'Quitar de comparación':'+ Comparar'}${g.length>1?' '+esc(SFV[v][0].split(' ').pop()):''}</button>`}).join('')}</div></div><div class="fig xs"><svg role="img" aria-label="${esc(SFV[g[0]][0])}"></svg><div class="tip"></div></div>`).join('');
   const svgs=[...$('sfCharts').querySelectorAll('svg')];
-  svgs.forEach((s,i)=>{const g=grupos[i];drawLines(s,s.nextElementSibling,g.map((v,j)=>({d:H[v],color:COL[j],s:v,eq,unit:SFV[v][1],label:SFV[v][0]})),{dom,group:svgs,dots:SFDOT.has(g[0]),yr:SFDOT.has(g[0])?[0,360]:null,step:30})});
+  svgs.forEach((s,i)=>{const g=grupos[i];drawLines(s,s.nextElementSibling,g.map((v,j)=>({d:H[v],color:COL[j],s:v,eq,unit:SFV[v][1],label:SFV[v][0]})),{dom,group:svgs,dots:SFDOT.has(g[0]),yr:SFDOT.has(g[0])?[0,360]:null,step:30,zk:'sf|'+eq+'|'+rk()})});
 }
 $('sfFlota').addEventListener('submit',e=>{if(e.target.id!=='sfTokForm')return;e.preventDefault();cfg.sofar=$('sfTokIn').value.trim();store.set('cfg2',cfg);$('cSof').value=cfg.sofar;sfCargado=false;sfLatest={};for(const k in sfC)delete sfC[k];pintarSofar();escanear()});
 $('sfFlota').addEventListener('click',e=>{const b=e.target.closest('.sfc');if(!b)return;sfSel=b.dataset.id;store.set('sfSel',sfSel);pintarSofar()});
