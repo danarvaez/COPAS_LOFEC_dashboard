@@ -389,8 +389,8 @@ const fval=(c,v)=>v==null?'—':BIN.has(c)?(v>=.5?'Encendido':'Apagado'):fmt(v);
 const qs=extra=>'?'+new URLSearchParams({user:cfg.user,p_cod:cfg.p_cod,...extra}).toString();
 const eqNombre=e=>EQNOM[e[2]]||String(e[2]).replace(/_/g,' ');
 const ultimaFecha=m=>m.reduce((a,x)=>x[4]&&x[4]>a?x[4]:a,'');
-const rangoTxt=()=>rango.h?(RANGOS.find(r=>r[1]===rango.h)||[rango.h+' h'])[0]:fDia.format(utc(rango.from+' 12:00'))+' – '+fCLy.format(utc(rango.to+' 12:00'));
-const rangoKey=()=>rango.h?'h'+rango.h:rango.from+'_'+rango.to;
+const rangoTxt=()=>rango.all?'todo el registro':rango.h?(RANGOS.find(r=>r[1]===rango.h)||[rango.h+' h'])[0]:fDia.format(utc(rango.from+' 12:00'))+' – '+fCLy.format(utc(rango.to+' 12:00'));
+const rangoKey=()=>rango.all?'all':rango.h?'h'+rango.h:rango.from+'_'+rango.to;
 const cmpLabel=x=>`${nombre(x.s)} · ${x.eqn||x.eq} · ${x.est}`;
 
 function tabla(html){const d=new DOMParser().parseFromString(html,'text/html');return [...d.querySelectorAll('tbody tr')].map(r=>[...r.cells].map(c=>c.textContent.trim()))}
@@ -412,12 +412,20 @@ async function ultimos(eq,s,horas){const st=await getStep(eq);let lim=Math.ceil(
 async function porFechas(eq,s,from,to){const fin=new Date(utc(to+' 00:00').getTime()+864e5).toISOString().slice(0,10);
   const rows=await get('/GetDatosSensor',{eq_code:eq,s_code:s,fecha_inicio:from,fecha_fin:fin});
   return rows.filter(x=>!x[5]||x[5]===eq).map(x=>({t:utc(x[1]),v:num(x[2])})).sort((a,b)=>a.t-b.t)}
+/* «Todo»: historial completo del sensor (desde su primera fecha en GetSensoresPorEquipo), en tramos de ~9.000 lecturas, 4 a la vez */
+let progreso=()=>{};
+async function todo(eq,s){const m=(await getMeta(eq)).find(x=>x[0]===s);if(!m||!m[3])return[];const st=await getStep(eq);
+  const a=utc(m[3].slice(0,10)+' 00:00'),b=+utc((m[4]||m[3]).slice(0,10)+' 00:00')+864e5,paso=Math.max(1,Math.floor(MAXFILAS*.9*st/1440))*864e5;
+  const tramos=[];for(let t=+a;t<b;t+=paso)tramos.push([new Date(t).toISOString().slice(0,10),new Date(Math.min(t+paso,b)).toISOString().slice(0,10)]);
+  const map=new Map();let hechos=0,fallos=0;
+  await pool(tramos.map(([f,g])=>async()=>{try{const rows=await get('/GetDatosSensor',{eq_code:eq,s_code:s,fecha_inicio:f,fecha_fin:g});for(const x of rows)if(!x[5]||x[5]===eq)map.set(x[1],x[2])}catch(e){fallos++}progreso(eq,s,++hechos/tramos.length)}),4);
+  const d=[...map].map(([t,v])=>({t:utc(t),v:num(v)})).sort((x,y)=>x.t-y.t);d.fallos=fallos;d.tramos=tramos.length;return d}
 function recorte(d,h){if(!d.length)return d;const fin=d[d.length-1].t.getTime();const r=d.filter(p=>p.t>=fin-h*36e5);r.trunc=d.trunc;return r}
 async function serie(eq,s){
   if(eq.startsWith('SOFAR:'))return sfSerie(eq.slice(6),s);
   if(!live){return recorte(snapSerie(eq,s),Math.min(rango.h||24,24))}
   const k=eq+'|'+s+'|'+rangoKey();if(dataC[k])return dataC[k];
-  let d;if(rango.h){if(eq===eqSel&&rango.h<=24&&recent[s])d=recorte(recent[s],rango.h);else d=await ultimos(eq,s,rango.h)}else d=await porFechas(eq,s,rango.from,rango.to);
+  let d;if(rango.all)d=await todo(eq,s);else if(rango.h){if(eq===eqSel&&rango.h<=24&&recent[s])d=recorte(recent[s],rango.h);else d=await ultimos(eq,s,rango.h)}else d=await porFechas(eq,s,rango.from,rango.to);
   return dataC[k]=d}
 
 function q(a,p){const i=(a.length-1)*p,l=Math.floor(i),h=Math.ceil(i);return a[l]+(a[h]-a[l])*(i-l)}
@@ -507,9 +515,9 @@ function pintar(){
   detalle();compararTodo();if(alScan)marcarAlertas();
 }
 function pintarRango(){
-  $('rng').innerHTML=RANGOS.map(([l,h])=>`<button type="button" data-h="${h}" aria-pressed="${rango.h===h}"${!live&&h>24?' disabled title="Solo con conexión en vivo"':''}>${l}</button>`).join('')+`<button type="button" data-h="f" aria-pressed="${!rango.h}"${live?'':' disabled title="Solo con conexión en vivo"'}>Fechas…</button>`;
-  $('fechas').classList.toggle('on',!rango.h&&live);
-  if(!rango.h){$('fDesde').value=rango.from;$('fHasta').value=rango.to}
+  $('rng').innerHTML=RANGOS.map(([l,h])=>`<button type="button" data-h="${h}" aria-pressed="${rango.h===h}"${!live&&h>24?' disabled title="Solo con conexión en vivo"':''}>${l}</button>`).join('')+`<button type="button" data-h="all" aria-pressed="${!!rango.all}" title="Todos los datos disponibles del sensor"${live?'':' disabled title="Solo con conexión en vivo"'}>Todo</button>`+`<button type="button" data-h="f" aria-pressed="${!rango.h&&!rango.all}"${live?'':' disabled title="Solo con conexión en vivo"'}>Fechas…</button>`;
+  $('fechas').classList.toggle('on',!rango.h&&!rango.all&&live);
+  if(!rango.h&&!rango.all){$('fDesde').value=rango.from;$('fHasta').value=rango.to}
 }
 
 let detTok=0;
@@ -520,10 +528,11 @@ async function detalle(){
   $('addCmp').setAttribute('aria-pressed',inCmp);$('addCmp').textContent=inCmp?'Quitar de comparación':'+ Comparar';$('addCmp').disabled=!sel||(!inCmp&&cmp.length>=4);
   if(!sel){$('subt').textContent='';$('stats').innerHTML='';$('tbody').innerHTML='';drawLines($('chart'),$('tip'),[]);drawBox($('boxChart'),$('boxTip'),[]);return}
   $('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()} · cargando…`;
+  progreso=(e,s,f)=>{if(tok===detTok&&e===eqSel&&s===sel)$('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()} · descargando ${Math.round(f*100)} %…`};
   let d=[];try{d=await serie(eqSel,sel)}catch(e){}
   if(tok!==detTok)return;d=filtrar(eqSel,sel,d);
   const real=d.length>1?(d[d.length-1].t-d[0].t)/36e5:0;
-  $('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()}${d.trunc&&rango.h&&real<rango.h-1?' (se muestran '+Math.round(real/24)+' días: límite de '+MAXFILAS.toLocaleString('es-CL')+' lecturas)':''}${d.f?' · filtro: se quitan valores '+filtroTxt(d.f)+' ('+d.nf.toLocaleString('es-CL')+' lecturas)':''}`;
+  $('subt').textContent=`${sel}${u?' · '+u:''} · ${rangoTxt()}${d.trunc&&rango.h&&real<rango.h-1?' (se muestran '+Math.round(real/24)+' días: límite de '+MAXFILAS.toLocaleString('es-CL')+' lecturas)':''}${rango.all&&d.length?' ('+d.length.toLocaleString('es-CL')+' lecturas desde '+fCLy.format(d[0].t)+(d.fallos?'; faltan '+d.fallos+' de '+d.tramos+' tramos que no se pudieron descargar':'')+')':''}${d.f?' · filtro: se quitan valores '+filtroTxt(d.f)+' ('+d.nf.toLocaleString('es-CL')+' lecturas)':''}`;
   const vs=d.filter(p=>p.v!=null).map(p=>p.v);
   if(BIN.has(sel)){const on=vs.filter(v=>v>=.5).length;$('stats').innerHTML=vs.length?`<span>Estado actual <b>${esc(fval(sel,vs[vs.length-1]))}</b></span><span>Encendido <b class="num">${Math.round(on/vs.length*100)} % del tiempo</b></span><span>Lecturas <b class="num">${vs.length}</b></span>`:''}
   else{const s=resumen(vs);$('stats').innerHTML=vs.length?[['Último',vs[vs.length-1]],['Mínimo',s.min],['Máximo',s.max],['Promedio',s.mean],['Desv. est.',s.sd]].map(([k,v])=>`<span>${k} <b class="num">${esc(fmt(v))}</b></span>`).join('')+`<span>Lecturas válidas <b class="num">${vs.length} de ${d.length}</b></span>`:'<span>Sin lecturas válidas en este rango.</span>'}
@@ -553,7 +562,7 @@ function filtrar(eq,s,d){const f=filtro(eq,s);if(!f||!d)return d;let n=0;const r
 function filtroTxt(f){return[f[0]!=null?'menores que '+fmt(f[0]):'',f[1]!=null?'mayores que '+fmt(f[1]):''].filter(Boolean).join(' y ')}
 function setFiltro(eq,s,lo,hi){const k=fKey(eq,s);if(lo==null&&hi==null)delete FT[k];else FT[k]=[lo,hi];store.set('filtros',FT);
   for(const v of ZSVG){if(!v.isConnected){ZSVG.delete(v);continue}if(v._draw)v._draw()}if(eq===eqSel&&s===sel)detalle()}
-const rk=()=>rango.h?'h'+rango.h:rango.from+'_'+rango.to;
+const rk=()=>rango.all?'all':rango.h?'h'+rango.h:rango.from+'_'+rango.to;
 const fLoc=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function aLoc(t){const p={};for(const x of fLoc.formatToParts(new Date(t)))p[x.type]=x.value;return`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`}
 function deLoc(s){const g=Date.parse(s+':00Z');if(!isFinite(g))return NaN;let t=g;for(let i=0;i<3;i++)t=g-(Date.parse(aLoc(t)+':00Z')-t);return t}
@@ -595,7 +604,11 @@ function zFill(svg,force,soloF){const z=svg._zb;if(!z)return;const g=hovers.get(
   E.a.min=E.b.min=aLoc(g.a0);E.a.max=E.b.max=aLoc(g.b0);set(E.a,aLoc(g.a));set(E.b,aLoc(g.b));
   E.lo.disabled=E.hi.disabled=g.bin;set(E.lo,g.bin?'':zTxt(g.lo));set(E.hi,g.bin?'':zTxt(g.hi));
   E.lo.parentNode.firstChild.textContent=g.norm?'Valor mín. (%)':'Valor mín.';E.hi.parentNode.firstChild.textContent=g.norm?'Valor máx. (%)':'Valor máx.'}
-function ejeX(a,b,X,H,narrow){const nx=narrow?2:6,span=(b-a)/36e5;let o='';for(let i=0;i<=nx;i++){const t=a+(b-a)*i/nx,x=X(t);const lab=span<=26?fHora.format(t):fDia.format(t)+(span<=80?' '+fHora.format(t):'');o+=`<text x="${x}" y="${H-8}" text-anchor="${i===0?'start':i===nx?'end':'middle'}" font-size="12" fill="var(--mut)">${esc(lab)}</text>`}return o}
+/* con muchas lecturas (p. ej. «Todo») se dibujan solo el mínimo y el máximo de cada píxel: la forma y los picos se conservan */
+function mmPix(p,a,b,n,gap){if(p.length<=n*4)return p;const out=[],w=(b-a)/n||1;let k=-1,mn=null,mx=null,fst=null,lst=null,br=true,prev=null;out.dec=true;
+  const vacia=()=>{if(k<0)return;const g=[fst,mn,mx,lst].filter((q,i,A)=>A.indexOf(q)===i).sort((x,y)=>x.t-y.t);g.forEach((q,i)=>out.push({t:q.t,v:q.v,br:i===0&&br}))};
+  for(const q of p){const j=Math.floor((q.t-a)/w),hueco=prev&&q.t-prev.t>gap;if(j!==k||hueco){vacia();br=!!hueco||k<0;k=j;mn=mx=fst=q}if(q.v<mn.v)mn=q;if(q.v>mx.v)mx=q;lst=q;prev=q}vacia();return out}
+function ejeX(a,b,X,H,narrow){const nx=narrow?2:6,span=(b-a)/36e5;let o='';for(let i=0;i<=nx;i++){const t=a+(b-a)*i/nx,x=X(t);const lab=span<=26?fHora.format(t):span>24*120?mesLab(fMesK.format(t)):fDia.format(t)+(span<=80?' '+fHora.format(t):'');o+=`<text x="${x}" y="${H-8}" text-anchor="${i===0?'start':i===nx?'end':'middle'}" font-size="12" fill="var(--mut)">${esc(lab)}</text>`}return o}
 function drawLines(svg,tip,list,opt={}){
   const draw=()=>{
   const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
@@ -615,9 +628,9 @@ function drawLines(svg,tip,list,opt={}){
   else{const n=opt.yr&&!zy?4:(narrow?3:5);const dec=Math.max(0,Math.min(3,Math.ceil(-Math.log10(((hi-lo)/n)||1))+1));const ft=v=>v.toLocaleString('es-CL',{maximumFractionDigits:dec});for(let i=0;i<=n;i++){const v=lo+(hi-lo)*i/n,y=Y(v);o+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-8}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${esc(norm?Math.round(v)+' %':ft(v))}</text>`}}
   o+=ejeX(a,b,X,H,narrow);
   const cid='zc'+(svg._zid||(svg._zid=++zUid));o+=`<defs><clipPath id="${cid}"><rect x="${L}" y="${T-2}" width="${Math.max(0,W-L-R)}" height="${Math.max(0,H-T-B+4)}"/></clipPath></defs><g clip-path="url(#${cid})">`;
-  for(const x of ser){const st=stepC[x.eq]||opt.step||10,gap=Math.max(st*2.5,21)*6e4;let path='',prev=null;const ps=x.ps;if(!ps.length)continue;
+  for(const x of ser){const st=stepC[x.eq]||opt.step||10,gap=Math.max(st*2.5,21)*6e4;let path='',prev=null;const ps=mmPix(x.ps,a,b,Math.max(50,Math.round(W-L-R)),gap);if(!ps.length)continue;
     let area='',sx=null,lx=null;const cierra=()=>{if(sx!=null&&!bin)area+=`L${lx},${H-B}L${sx},${H-B}Z`};
-    for(const q of ps){const px=X(q.t).toFixed(1),py=Y(V(x,q.v)).toFixed(1),g=prev&&q.t-prev.t<=gap;path+=g?(bin?`H${px}V${py}`:`L${px},${py}`):`M${px},${py}`;
+    for(const q of ps){const px=X(q.t).toFixed(1),py=Y(V(x,q.v)).toFixed(1),g=prev&&(ps.dec?!q.br:q.t-prev.t<=gap);path+=g?(bin?`H${px}V${py}`:`L${px},${py}`):`M${px},${py}`;
       if(!g){cierra();sx=px;area+=`M${px},${H-B}L${px},${py}`}else area+=`L${px},${py}`;lx=px;prev=q}cierra();
     const sparse=!bin&&(opt.dots||x.p.length<x.d.length*.5);
     if(ser.length===1&&!sparse&&!bin&&!opt.dots)o+=`<path d="${area}" fill="${x.color}" opacity=".08"/>`;
@@ -1065,7 +1078,7 @@ async function sfHist(id,from,to){const k=id+'|'+(+from)+'|'+(+to);if(sfC[k])ret
   for(const v in SFV)out[v]=out[v].filter(p=>p.v!=null&&isFinite(p.v));
   return sfC[k]=out}
 function sfRango(id,h){const L=sfLatest[id];const fin=L&&L.t?new Date(Math.max(+L.t,0)):new Date();const to=sfLive&&L&&L.t&&Date.now()-L.t<2*864e5?new Date():new Date(+fin+60e3);return[new Date(+to-h*36e5),to]}
-async function sfSerie(id,s){if(!sfCargado)await sfCargarFlota();let from,to;if(rango.h||!sfLive){[from,to]=sfRango(id,Math.min(rango.h||24,sfLive?1e9:24))}else{from=utc(rango.from+' 00:00');to=new Date(+utc(rango.to+' 00:00')+864e5)}
+async function sfSerie(id,s){if(!sfCargado)await sfCargarFlota();let from,to;if(rango.all&&sfLive){[from,to]=sfRango(id,365*24)}else if(rango.h||!sfLive){[from,to]=sfRango(id,Math.min(rango.h||24,sfLive?1e9:24))}else{from=utc(rango.from+' 00:00');to=new Date(+utc(rango.to+' 00:00')+864e5)}
   const H=await sfHist(id,from,to);return H[s]||[]}
 async function alertasSofar(now){if(!sfCargado)await sfCargarFlota();const out=[];const U={...UMET_DEF,...uMet};
   for(const x of sfDev){const L=sfLatest[x.id];if(!L||!L.t)continue;const eq='SOFAR:'+x.id,age=(now-L.t)/6e4;if(age>30*1440)continue;
@@ -1126,7 +1139,7 @@ $('tiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)
   document.querySelectorAll('.tile').forEach(t=>t.setAttribute('aria-pressed',t.dataset.c===sel));detalle()});
 $('rng').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;
   if(b.dataset.h==='f'){const hoy=new Date(Date.now()-3*36e5).toISOString().slice(0,10),ini=new Date(Date.now()-3*36e5-30*864e5).toISOString().slice(0,10);$('fDesde').value=rango.from||ini;$('fHasta').value=rango.to||hoy;$('fechas').classList.add('on');$('rng').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('fDesde').focus();return}
-  rango={h:+b.dataset.h};store.set('rango',rango);pintarRango();detalle();compararTodo()});
+  rango=b.dataset.h==='all'?{all:1}:{h:+b.dataset.h};store.set('rango',rango);pintarRango();detalle();compararTodo()});
 $('fechas').addEventListener('submit',e=>{e.preventDefault();let f=$('fDesde').value,t=$('fHasta').value;if(!f||!t)return;if(f>t)[f,t]=[t,f];rango={from:f,to:t};store.set('rango',rango);pintarRango();detalle();compararTodo()});
 $('addCmp').addEventListener('click',()=>{if(!sel)return;const i=cmp.findIndex(x=>x.eq===eqSel&&x.s===sel);
   if(i>=0)cmp.splice(i,1);else if(cmp.length<4)cmp.push({eq:eqSel,s:sel,est,eqn:(eqInfo[eqSel]||{}).nom||eqSel});store.set('cmp',cmp);pintar();if(i<0)$('cmpPanel').scrollIntoView({behavior:'smooth',block:'start'})});
