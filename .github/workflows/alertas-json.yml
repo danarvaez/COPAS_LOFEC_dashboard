@@ -1,0 +1,42 @@
+name: Alertas en JSON
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [index.html, "alertas_json/**", .github/workflows/alertas-json.yml]
+  pull_request:   # solo prueba que el archivo se genere; no publica
+    paths: [index.html, "alertas_json/**", .github/workflows/alertas-json.yml]
+
+permissions:
+  contents: write   # para publicar alertas.json en la rama «datos»
+
+# GitHub inicia los flujos programados con horas de atraso. Por eso cada ejecución
+# publica cada hora durante 5 h, y la siguiente espera en cola para tomar el relevo.
+concurrency:
+  group: alertas-json-${{ github.event_name == 'pull_request' && github.ref || 'publicar' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar Playwright (usa el Chrome del servidor)
+        run: npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright-core@1.56.1
+
+      - name: Generar y publicar
+        env:
+          SOFAR_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SOFAR_TOKEN || '' }}
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core
+          VUELTAS: ${{ github.event_name == 'pull_request' && '1' || '6' }}
+          PUBLICAR: ${{ github.event_name != 'pull_request' }}
+        run: bash alertas_json/publicar.sh

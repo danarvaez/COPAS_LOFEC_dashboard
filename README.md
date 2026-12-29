@@ -45,6 +45,33 @@ Todo está en un solo archivo, `index.html`: HTML, estilos, código, logos y la 
 
 Las preferencias de cada persona quedan guardadas en su propio navegador: pestaña activa, límites de alerta, referencia GPS y comparaciones.
 
+## Alertas en JSON abierto
+
+Las alertas del visor también se publican en un archivo JSON que cualquiera puede leer, sin clave y desde cualquier página web:
+
+<https://raw.githubusercontent.com/danarvaez/COPAS_LOFEC_dashboard/datos/alertas.json>
+
+```js
+const r = await fetch('https://raw.githubusercontent.com/danarvaez/COPAS_LOFEC_dashboard/datos/alertas.json');
+const { actualizado, estado, alertas } = await r.json();
+```
+
+El flujo **Alertas en JSON** (GitHub Actions) lo actualiza cada hora. Abre `index.html` en un navegador sin ventana, así que usa las mismas reglas de la página, con los umbrales por defecto.
+
+| Campo | Contenido |
+|---|---|
+| `actualizado`, `proxima_actualizacion` | Hora de la revisión y de la siguiente, en UTC |
+| `estado` | `ok`; `parcial`, si falló alguna consulta y pueden faltar alertas; `error`, si no respondió la API LOFEC |
+| `fuentes` | Estado de cada API. `sofar` es `sin_token` si no se revisan las boyas |
+| `resumen` | Número de alertas, por severidad, y de sensores revisados |
+| `alertas` | Lista de alertas. Es `null`, no una lista vacía, cuando `estado` es `error` |
+
+Cada alerta trae `id`, `estacion`, `equipo`, `equipo_nombre`, `sensor`, `sensor_nombre`, `severidad` (`critica` o `advertencia`), `tipo` (`sensor` para fallas, `condicion` para meteorología y oleaje), `mensaje` y `desde` (UTC, o `null`).
+
+- **Atrasos:** GitHub puede iniciar tarde los flujos programados. Por eso cada ejecución sigue publicando cada hora durante 5 horas. Aun así puede haber vacíos: compara `actualizado` con la hora actual antes de usar los datos.
+- **Boyas Sofar:** se incluyen solo si existe el secreto `SOFAR_TOKEN`. El token no se publica, pero las alertas de las boyas sí quedan públicas.
+- **Rama `datos`:** guarda solo la última versión del archivo, para no llenar el historial de `main`.
+
 ## Vigilante de alertas críticas (WhatsApp / Telegram)
 
 GitHub Actions revisa las APIs **cada 15 minutos**, aunque nadie tenga la página abierta. Si aparece una alerta crítica nueva o se resuelve una, envía un mensaje. Si nada cambia, no envía nada.

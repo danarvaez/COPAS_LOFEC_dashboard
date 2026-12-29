@@ -853,6 +853,9 @@ async function escanear(){
     if(nuevas.length)try{new Notification(`${nuevas.length} alerta${nuevas.length>1?'s':''} crítica${nuevas.length>1?'s':''} · LOFEC`,{body:nuevas.slice(0,4).map(a=>`${a.s?nombre(a.s)+' · ':''}${eqInfo[a.eq]?.nom||a.eq}: ${a.msg}`).join('\n'),tag:'lofec'})}catch(_){}}
   store.set('alIds',out.map(a=>a.id));
   alertas=out;alSens=sens;alScan=new Date(now);
+  /* resultado de la revisión, para alertas_json/generar.js (alertas.json público) */
+  window.LOFEC_ALERTAS={revisado:alScan.toISOString(),live,sofar:sofTok()?(sfLive?'ok':'error'):'sin_token',sensores:sens.length,
+    alertas:out.map(a=>({id:a.id,estacion:a.est,equipo:a.eq,equipo_nombre:eqInfo[a.eq]?.nom||a.eq,sensor:a.s||null,sensor_nombre:a.s?nombre(a.s):null,severidad:a.sev===2?'critica':'advertencia',tipo:a.tipo==='met'?'condicion':'sensor',mensaje:a.msg,desde:a.since?new Date(a.since).toISOString():null}))};
   pintarAlertas();marcarAlertas();pintarReglas();
 }
 function pintarAlertas(){
