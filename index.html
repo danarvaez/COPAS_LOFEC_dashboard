@@ -837,7 +837,7 @@ async function escanear(){
     await pool(eqs.map(e=>async()=>{const eq=e[0];eqInfo[eq]={nom:eqNombre(e),est:st};let meta=[];try{meta=await getMeta(eq)}catch(_){}
       const f=ultimaFecha(meta);
       if(!f){out.push({id:eq+'|*|nada',eq,s:null,est:st,sev:1,msg:'Equipo sin datos registrados'});return}
-      if(now-utc(f)>2*864e5){out.push({id:eq+'|*|inactivo',eq,s:null,est:st,sev:2,msg:'Equipo sin datos desde '+fCLy.format(utc(f)),since:utc(f)});return}
+      if(now-utc(f)>2*864e5){out.push({id:eq+'|*|inactivo',eq,s:null,est:st,sev:PRUEBA.has(eq)?1:2,msg:'Equipo sin datos desde '+fCLy.format(utc(f))+(PRUEBA.has(eq)?' (equipo en pruebas)':''),since:utc(f)});return}
       const step=live?await getStep(eq):10;const ss=sensoresDe(meta,eq);
       const res=await pool(ss.map(s=>async()=>[s,live?await ultimos(eq,s,24):recorte(snapSerie(eq,s),24)]),6);
       for(const x of res){if(!x)continue;const [s,d]=x;if(!live&&!d.length)continue;sens.push({eq,s,est:st});for(const a of evaluar(eq,s,d,step,now))out.push(PRUEBA.has(eq)?{...a,est:st,sev:Math.min(a.sev,1),msg:a.msg+' (equipo en pruebas)'}:{...a,est:st})}
